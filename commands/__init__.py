@@ -1,14 +1,18 @@
 """Command dispatcher: fixes small typos, then runs offline rules in order."""
 import re
 
-from commands.pc_commands import APPS, RULES
+from commands.pc_commands import APPS, RULES as PC_RULES
+from commands.phone_adb import PHONE_RULES
+
+# Phone rules go first. They only fire when the sentence mentions the phone.
+RULES = PHONE_RULES + PC_RULES
 
 # Words the rules understand. Typos of these get corrected.
 VOCAB = sorted(
     {
         "time", "date", "what", "cpu", "ram", "memory", "battery", "disk",
         "stats", "system", "timer", "alarm", "open", "launch",
-        "second", "seconds", "minute", "minutes", "hour", "hours",
+        "second", "seconds", "minute", "minutes", "hour", "hours","phone",        "brightness", "bluetooth", "notifications", "camera", "recent", "recents", "screenshot", "volume"
     }
     | {word for app in APPS for word in app.split()}
 )

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOULEN HUD</title>
+<style>
+  :root { --c:#00e5ff; --c2:#0a84ff; --dim:rgba(0,229,255,.35); }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; }
+  body {
+    background: radial-gradient(circle at 50% 45%, #072038 0%, #02060d 70%);
+    color: var(--c);
+    font-family: Consolas, "Courier New", monospace;
+    overflow: hidden;
+    --k:1; --p:3s;               /* ring speed and core pulse per state */
+  }
+  body[data-state="listening"] { --k:.6;  --p:1.2s; }
+  body[data-state="thinking"]  { --k:.08; --p:.6s;  }
+  body[data-state="speaking"]  { --k:.5;  --p:.8s;  }
+  body::after {                  /* scanlines */
+    content:""; position:fixed; inset:0; pointer-events:none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
+  }
+
+  /* ---------- reactor ---------- */
+  .stage { position:absolute; left:50%; top:44%; transform:translate(-50%,-50%);
+           width:min(62vh, 80vw); aspect-ratio:1; }
+  svg { width:100%; height:100%; overflow:visible; filter: drop-shadow(0 0 12px var(--c)); }
+  svg * { transform-origin: 0 0; }
+  .ring { fill:none; stroke:var(--c); }
+  .r1 { animation: spin calc(40s*var(--k)) linear infinite; }
+  .r2 { animation: spin calc(22s*var(--k)) linear infinite reverse; }
+  .r3 { animation: spin calc(12s*var(--k)) linear infinite; }
+  .core { fill:url(#glow); animation: pulse var(--p) ease-in-out infinite; }
+  .wave { fill:none; stroke:var(--c); stroke-width:2; opacity:0; }
+  body[data-state="listening"] .wave { animation: expand 2s ease-out infinite; }
+  .w2 { animation-delay:.66s !important; } .w3 { animation-delay:1.33s !important; }
+  @keyframes spin   { to { transform: rotate(360deg); } }
+  @keyframes pulse  { 0%,100% { transform:scale(.9); opacity:.75; } 50% { transform:scale(1.08); opacity:1; } }
+  @keyframes expand { from { transform:scale(.55); opacity:.9; } to { transform:scale(1.35); opacity:0; } }
+
+  .label { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+           letter-spacing:.35em; font-size:clamp(11px,1.6vh,16px); text-shadow:0 0 8px var(--c); }
+
+  /* ---------- speaking bars ---------- */
+  .bars { position:absolute; left:50%; bottom:26%; transform:translateX(-50%);
+          display:flex; gap:4px; align-items:center; height:40px; opacity:0; transition:opacity .3s; }
+  body[data-state="speaking"] .bars { opacity:1; }
+  .bars span { width:4px; height:8px; background:var(--c); box-shadow:0 0 6px var(--c);
+               animation: bar .6s ease-in-out infinite alternate; }
+  @keyframes bar { to { height:38px; } }
+
+  /* ---------- panels ---------- */
+  .panel { position:absolute; top:7%; width:210px; padding:14px 16px;
+           border:1px solid var(--dim); background:rgba(0,229,255,.04);
+           clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+           font-size:12px; line-height:1.9; }
+  .panel h3 { font-size:11px; letter-spacing:.3em; color:var(--c2); margin-bottom:6px; font-weight:normal; }
+  .left { left:3%; } .right { right:3%; }
+  .big { font-size:30px; letter-spacing:.1em; text-shadow:0 0 10px var(--c); line-height:1.3; }
+  .meter { height:6px; background:rgba(0,229,255,.12); margin:2px 0 8px; }
+  .meter i { display:block; height:100%; width:30%; background:var(--c); box-shadow:0 0 8px var(--c); transition:width .8s; }
+
+  /* ---------- transcript ---------- */
+  .log { position:absolute; left:50%; bottom:4%; transform:translateX(-50%);
+         width:min(760px, 92vw); min-height:78px; padding:12px 18px;
+         border:1px solid var(--dim); background:rgba(0,229,255,.04); font-size:14px; line-height:1.7; }
+  .log b { color:var(--c2); font-weight:normal; }
+  .hint { position:absolute; right:12px; bottom:8px; font-size:10px; color:var(--dim); text-align:right; }
+</style>
+</head>
+<body data-state="idle">
+
+<div class="panel left">
+  <h3>SYSTEM TIME</h3>
+  <div class="big" id="clock">--:--</div>
+  <div id="date">---</div>
+  <h3 style="margin-top:12px">ALARM</h3>
+  <div>None set</div>
+</div>
+
+<div class="panel right">
+  <h3>SYSTEM STATUS</h3>
+  CPU <span id="cpuv">0</span>%
+  <div class="meter"><i id="cpu"></i></div>
+  RAM <span id="ramv">0</span>%
+  <div class="meter"><i id="ram"></i></div>
+  LINK <span id="link">ONLINE</span>
+</div>
+
+<div class="stage">
+  <svg viewBox="-200 -200 400 400">
+    <defs>
+      <radialGradient id="glow">
+        <stop offset="0%" stop-color="#fff" stop-opacity=".95"/>
+        <stop offset="35%" stop-color="#00e5ff" stop-opacity=".8"/>
+        <stop offset="100%" stop-color="#0a84ff" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle class="wave w1" r="150"/><circle class="wave w2" r="150"/><circle class="wave w3" r="150"/>
+    <g class="r1"><circle class="ring" r="185" stroke-width="2" stroke-dasharray="3 9"/></g>
+    <g class="r2"><circle class="ring" r="160" stroke-width="5" stroke-dasharray="70 25 12 25"/></g>
+    <g class="r3"><circle class="ring" r="128" stroke-width="2" stroke-dasharray="2 5"/></g>
+    <circle class="ring" r="100" stroke-width="1.5"/>
+    <circle class="core" r="70"/>
+  </svg>
+  <div class="label" id="label">STANDBY</div>
+</div>
+
+<div class="bars" id="bars"></div>
+
+<div class="log" id="log"><b>SOULEN &gt;</b> Systems online.</div>
+<div class="hint">1 idle · 2 listening · 3 thinking · 4 speaking · D demo · F11 fullscreen</div>
+
+<script>
+  const LABELS = { idle:"STANDBY", listening:"LISTENING", thinking:"PROCESSING", speaking:"SPEAKING" };
+  const $ = id => document.getElementById(id);
+
+  function setState(s) {
+    document.body.dataset.state = s;
+    $("label").textContent = LABELS[s];
+  }
+
+  // speaking bars with random timing
+  for (let i = 0; i < 32; i++) {
+    const b = document.createElement("span");
+    b.style.animationDelay = (Math.random() * -0.6) + "s";
+    b.style.animationDuration = (0.35 + Math.random() * 0.45) + "s";
+    $("bars").appendChild(b);
+  }
+
+  // clock
+  function tick() {
+    const n = new Date();
+    $("clock").textContent = n.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+    $("date").textContent = n.toLocaleDateString([], { weekday:"long", day:"numeric", month:"short" });
+  }
+  tick(); setInterval(tick, 1000);
+
+  // fake stats (we'll wire real ones later)
+  let cpu = 25, ram = 55;
+  setInterval(() => {
+    cpu = Math.max(5, Math.min(95, cpu + (Math.random() * 20 - 10)));
+    ram = Math.max(30, Math.min(90, ram + (Math.random() * 6 - 3)));
+    $("cpu").style.width = cpu + "%"; $("cpuv").textContent = Math.round(cpu);
+    $("ram").style.width = ram + "%"; $("ramv").textContent = Math.round(ram);
+  }, 1500);
+
+  // typewriter transcript
+  let typing = 0;
+  function say(who, text) {
+    const id = ++typing;
+    const el = $("log");
+    el.innerHTML = `<b>${who} &gt;</b> `;
+    let i = 0;
+    const t = setInterval(() => {
+      if (id !== typing) return clearInterval(t);
+      el.append(text[i++]);
+      if (i >= text.length) clearInterval(t);
+    }, 22);
+  }
+
+  // demo sequence
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function demo() {
+    setState("listening"); say("YOU", "What's the weather like today?");  await wait(3000);
+    setState("thinking");  say("SOULEN", "Checking...");                  await wait(2200);
+    setState("speaking");  say("SOULEN", "It's 29 degrees and sunny in Surat. Great day to go out."); await wait(4500);
+    setState("idle");
+  }
+
+  addEventListener("keydown", e => {
+    const map = { "1":"idle", "2":"listening", "3":"thinking", "4":"speaking" };
+    if (map[e.key]) setState(map[e.key]);
+    if (e.key.toLowerCase() === "d") demo();
+  });
+</script>
+</body>
+</html>

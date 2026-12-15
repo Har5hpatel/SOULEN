@@ -4,3 +4,5 @@ __pycache__/
 venv/
 .venv/
 logs/
+unmatched_commands.txt
+action_log.txt
