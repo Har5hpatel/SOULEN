@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import json
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -25,17 +26,79 @@ def _raw(fallback: str) -> str:
 
 
 # Only these apps can be opened/closed. Add your own: "name": "package.id"
+# Nicknames you can say -> Android package names.
 PHONE_APPS = {
     "youtube": "com.google.android.youtube",
+    "youtube music": "com.google.android.apps.youtube.music",
     "whatsapp": "com.whatsapp",
+    "whatsapp business": "com.whatsapp.w4b",
     "chrome": "com.android.chrome",
     "spotify": "com.spotify.music",
     "instagram": "com.instagram.android",
+    "facebook": "com.facebook.katana",
+    "messenger": "com.facebook.orca",
+    "snapchat": "com.snapchat.android",
+    "twitter": "com.twitter.android",
+    "telegram": "org.telegram.messenger",
+    "linkedin": "com.linkedin.android",
+    "discord": "com.discord",
+    "reddit": "com.reddit.frontpage",
+    "pinterest": "com.pinterest",
+    "netflix": "com.netflix.mediaclient",
+    "flipkart": "com.flipkart.android",
+    "swiggy": "in.swiggy.android",
+    "zomato": "com.application.zomato",
+    "uber": "com.ubercab",
+    "phonepe": "com.phonepe.app",
+    "paytm": "net.one97.paytm",
+    "google pay": "com.google.android.apps.nbu.paisa.user",
     "maps": "com.google.android.apps.maps",
     "gmail": "com.google.android.gm",
-    "telegram": "org.telegram.messenger",
+    "drive": "com.google.android.apps.docs",
+    "meet": "com.google.android.apps.tachyon",
+    "zoom": "us.zoom.videomeetings",
+    "truecaller": "com.truecaller",
     "play store": "com.android.vending",
     "photos": "com.google.android.apps.photos",
+    "Auris": "com.dev.bitchord"
+}
+
+# Other ways to say the same app.
+ALIASES = {
+    "watsapp": "whatsapp", "whats app": "whatsapp", "whatsap": "whatsapp",
+    "wa": "whatsapp", "insta": "instagram", "ig": "instagram", "yt": "youtube",
+    "fb": "facebook", "snap": "snapchat", "tg": "telegram", "gpay": "google pay",
+    "yt music": "youtube music", "google maps": "maps", "gmaps": "maps",
+    "play": "play store", "google drive": "drive", "google meet": "meet",
+    "x": "twitter", "browser app": "browser",
+}
+
+# Default apps: your phone picks the right one, whatever the brand.
+CATEGORY_APPS = {
+    "music": "android.intent.category.APP_MUSIC",
+    "music player": "android.intent.category.APP_MUSIC",
+    "gallery": "android.intent.category.APP_GALLERY",
+    "calculator": "android.intent.category.APP_CALCULATOR",
+    "messages": "android.intent.category.APP_MESSAGING",
+    "messaging": "android.intent.category.APP_MESSAGING",
+    "sms": "android.intent.category.APP_MESSAGING",
+    "contacts": "android.intent.category.APP_CONTACTS",
+    "email": "android.intent.category.APP_EMAIL",
+    "browser": "android.intent.category.APP_BROWSER",
+    "calendar": "android.intent.category.APP_CALENDAR",
+}
+
+# Apps opened with a special command instead.
+SPECIAL_APPS = {
+    "dialer": ["am", "start", "-a", "android.intent.action.DIAL"],
+    "keypad": ["am", "start", "-a", "android.intent.action.DIAL"],
+    "phone app": ["am", "start", "-a", "android.intent.action.DIAL"],
+    "clock": ["am", "start", "-a", "android.intent.action.SHOW_ALARMS"],
+}
+
+GENERIC_SEGMENTS = {
+    "com", "org", "net", "io", "in", "co", "app", "apps", "android", "google",
+    "mobile", "www", "free", "lite", "main", "client", "release", "prod", "ui",
 }
 
 # (pattern, Android keycode, reply)
@@ -604,31 +667,166 @@ def phone_search(text: str):
     return f"Searching Google for '{query}' on your phone."
 
 
+APPS_FILE = ROOT / "phone_apps.json"          # your own nicknames
+APPS_LIST_FILE = ROOT / "phone_apps_list.txt"  # written by "scan phone apps"
+_installed_cache = {"at": 0.0, "pkgs": []}
+
+
+def _custom_apps() -> dict:
+    try:
+        data = json.loads(APPS_FILE.read_text(encoding="utf-8"))
+        return {str(k).lower().strip(): str(v).strip() for k, v in data.items()}
+    except Exception:
+        return {}
+
+
+def _installed(third_party_only: bool = False) -> list:
+    if (not third_party_only and _installed_cache["pkgs"]
+            and time.time() - _installed_cache["at"] < 300):
+        return _installed_cache["pkgs"]
+    args = ["shell", "pm", "list", "packages"] + (["-3"] if third_party_only else [])
+    out = _run(args)
+    pkgs = sorted(ln.split(":", 1)[1].strip()
+                  for ln in out.splitlines() if ln.startswith("package:"))
+    if not third_party_only:
+        _installed_cache.update(at=time.time(), pkgs=pkgs)
+    return pkgs
+
+
+def _resolve_app(name: str):
+    """Turn what you said into ("package"|"category"|"special", value), or None."""
+    name = re.sub(r"\s+", " ", name.strip().lower())
+    name = re.sub(r"^(the|my)\s+", "", name)
+    name = re.sub(r"\s+(app|application)$", "", name)
+    name = ALIASES.get(name, name)
+
+    custom = _custom_apps()
+    if name in custom:
+        return ("package", custom[name])
+    if name in PHONE_APPS:
+        return ("package", PHONE_APPS[name])
+    if name in CATEGORY_APPS:
+        return ("category", CATEGORY_APPS[name])
+    if name in SPECIAL_APPS:
+        return ("special", SPECIAL_APPS[name])
+
+    known = list(custom) + list(PHONE_APPS) + list(CATEGORY_APPS) + list(SPECIAL_APPS)
+    close = difflib.get_close_matches(name, known, n=1, cutoff=0.8)
+    if close:
+        return _resolve_app(close[0])
+
+    # Last resort: match against every package installed on the phone.
+    squashed = name.replace(" ", "")
+    if len(squashed) >= 3:
+        pkgs = _installed()
+        best = None
+        for pkg in pkgs:
+            for seg in (s for s in pkg.lower().split(".") if s not in GENERIC_SEGMENTS):
+                if squashed == seg:
+                    return ("package", pkg)
+                if (len(squashed) >= 4
+                        and difflib.SequenceMatcher(None, squashed, seg).ratio() >= 0.85):
+                    best = best or pkg
+        if best:
+            return ("package", best)
+        if len(squashed) >= 4:
+            subs = [p for p in pkgs if squashed in p.lower().replace(".", "")]
+            if subs:
+                return ("package", min(subs, key=len))
+    return None
+
+
+def _launch(kind: str, value: str, label: str) -> None:
+    if kind == "package":
+        out = _run(["shell", "monkey", "-p", value,
+                    "-c", "android.intent.category.LAUNCHER", "1"])
+        if "No activities found" in out or "monkey aborted" in out:
+            raise PhoneError(f"{label} isn't installed on the phone.")
+    elif kind == "category":
+        out = _run(["shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", value])
+        if "Error" in out:
+            raise PhoneError(f"your phone has no default {label} app.")
+    else:
+        _run(["shell", *value])
+
+
+def _category_package(category: str):
+    out = _run(["shell", "cmd", "package", "resolve-activity", "--brief",
+                "-a", "android.intent.action.MAIN", "-c", category])
+    for line in reversed(out.splitlines()):
+        if "/" in line:
+            return line.strip().split("/")[0]
+    return None
+
+
+def _target(text: str, verbs: str):
+    """Pull the app name out of a sentence like 'open watsapp on my phone'."""
+    t = re.sub(r"^(?:please\s+)?(?:on\s+)?(?:my\s+)?(?:phone|mobile)\s*,?\s*", "", text.strip())
+    m = re.match(
+        rf"^(?:please\s+)?(?:{verbs})\s+(.+?)"
+        r"(?:\s+(?:on|in|from)\s+(?:my\s+|the\s+)?(?:phone|mobile))?\s*[.!?]*$", t)
+    return m.group(1).strip() if m else None
+
+
+@_phone_only
+def phone_scan_apps(text: str):
+    if not re.search(r"\b(scan|list)\b.*\bapps?\b|\binstalled apps\b|\bwhat apps\b", text):
+        return None
+    _check_device()
+    pkgs = _installed(third_party_only=True)
+    APPS_LIST_FILE.write_text("\n".join(pkgs), encoding="utf-8")
+    return (f"Found {len(pkgs)} apps you installed. Saved the list to {APPS_LIST_FILE}. "
+            "To add a nickname, put it in phone_apps.json.")
+
+
+@_phone_only
+def phone_current_app(text: str):
+    if not re.search(r"\bcurrent app\b|\b(what|which)\b.*\bapp\b.*\b(open|running|screen)\b", text):
+        return None
+    _check_device()
+    out = _run(["shell", "dumpsys", "window"])
+    m = (re.search(r"mCurrentFocus=.*?\s([\w.]+)/", out)
+         or re.search(r"mFocusedApp=.*?\s([\w.]+)/", out))
+    if not m:
+        return "I couldn't tell which app is on screen."
+    return (f"The app on screen is {m.group(1)}. To teach me a nickname, "
+            "add it to phone_apps.json.")
+
+
 @_phone_only
 def phone_close_app(text: str):
-    if not re.search(r"\b(close|quit|kill|exit|stop)\b", text):
+    name = _target(text, "close|quit|kill|exit|stop|force stop")
+    if not name:
         return None
-    for name, package in PHONE_APPS.items():
-        if name in text:
-            _check_device()
-            _run(["shell", "am", "force-stop", package])
-            return f"Closed {name} on your phone."
-    return None
+    _check_device()
+    found = _resolve_app(name)
+    if not found:
+        return f"I couldn't find an app called '{name}' on your phone."
+    kind, value = found
+    if kind == "category":
+        value = _category_package(value)
+        if not value:
+            return f"I couldn't work out which app is your {name} app."
+    elif kind == "special":
+        return f"I can't close {name}. Try: phone home."
+    _run(["shell", "am", "force-stop", value])
+    return f"Closed {name} on your phone."
 
 
 @_phone_only
 def phone_open_app(text: str):
-    if not re.search(r"\b(open|launch|start)\b", text):
+    name = _target(text, "open|launch|start|run")
+    if not name:
         return None
-    for name, package in PHONE_APPS.items():
-        if name in text:
-            _check_device()
-            out = _run(["shell", "monkey", "-p", package,
-                        "-c", "android.intent.category.LAUNCHER", "1"])
-            if "No activities found" in out:
-                return f"{name} isn't installed on the phone."
-            return f"Opening {name} on your phone."
-    return "I don't know that phone app. Add it to PHONE_APPS in phone_adb.py."
+    _check_device()
+    found = _resolve_app(name)
+    if not found:
+        return (f"I couldn't find an app called '{name}' on your phone. "
+                "Say 'scan phone apps' to see what's installed, "
+                "then add a nickname to phone_apps.json.")
+    kind, value = found
+    _launch(kind, value, name)
+    return f"Opening {name} on your phone."
 
 
 @_phone_only
@@ -650,5 +848,6 @@ PHONE_RULES = [
     phone_brightness, phone_wifi_bluetooth, phone_dark_mode, phone_dnd,
     phone_airplane, phone_rotation, phone_settings, phone_take_photo,
     phone_unlock, phone_notifications, phone_recents, phone_camera,
+    phone_scan_apps, phone_current_app,
     phone_search, phone_close_app, phone_open_app, phone_keys,
 ]
