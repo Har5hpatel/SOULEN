@@ -1,4 +1,4 @@
-"""SOULEN main loop: offline rules first, then the brain."""
+"""SOULEN main loop: offline rules first, then the cloud/local brain. Voice optional."""
 from brain.router import route
 from commands import dispatch
 from main.tools import TOOLS, run_tool
@@ -41,7 +41,10 @@ def handle_input(text: str) -> str:
 
 
 def main() -> None:
+    speak_on = False
     print(f"SOULEN online. {len(TOOLS)} tools loaded. Type 'exit' to quit.")
+    print("Voice: '/v' = talk to me | '/speak on' or '/speak off' = spoken replies")
+
     while True:
         try:
             user_text = input("You > ")
@@ -49,13 +52,38 @@ def main() -> None:
             print("\nSOULEN offline. Goodbye.")
             break
 
-        if user_text.strip().lower() in EXIT_COMMANDS:
+        command = user_text.strip().lower()
+
+        if command in EXIT_COMMANDS:
             print("SOULEN offline. Goodbye.")
             break
+
+        if command in ("/speak on", "/speak off"):
+            speak_on = command.endswith("on")
+            print(f"SOULEN > Spoken replies {'on' if speak_on else 'off'}.")
+            continue
+
+        if command in ("/v", "/voice"):
+            try:
+                from main.voice import listen
+                user_text = listen()
+            except ImportError:
+                print("SOULEN > Voice libraries missing. Run: pip install sounddevice numpy faster-whisper")
+                continue
+            except Exception as e:
+                print(f"SOULEN > Couldn't use the microphone: {e}")
+                continue
+            if not user_text:
+                print("SOULEN > I didn't catch anything.")
+                continue
+            print(f"You (voice) > {user_text}")
 
         reply = handle_input(user_text)
         if reply:
             print(f"SOULEN > {reply}")
+            if speak_on:
+                from main.voice import speak
+                speak(reply)
 
 
 if __name__ == "__main__":
