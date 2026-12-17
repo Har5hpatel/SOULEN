@@ -7,3 +7,5 @@ logs/
 unmatched_commands.txt
 action_log.txt
 phone_apps_list.txt
+contacts_cache.json
+voice_names.txt

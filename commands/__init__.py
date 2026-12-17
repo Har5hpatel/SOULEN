@@ -71,11 +71,22 @@ def fix_typos(text: str) -> str:
     return re.sub(r"[a-z]+", fix, text)
 
 
-def dispatch(text: str):
-    """Return a reply if an offline rule matches, otherwise None."""
+def dispatch(text: str, intercept: bool = True):
+    """Return a reply if an offline rule matches, otherwise None.
+
+    intercept=True answers unknown phone commands with a message.
+    The app passes False so unknown phrasing goes to the AI brain instead.
+    """
+    set_raw(text)  # lets call/SMS rules see names and messages in original case
     cleaned = fix_typos(text.lower().strip())
     for rule in RULES:
         reply = rule(cleaned)
         if reply is not None:
             return reply
+
+    if intercept and re.search(r"\b(phone|mobile)\b", cleaned) and ACTION_START.match(cleaned):
+        with open(UNMATCHED_LOG, "a", encoding="utf-8") as f:
+            f.write(text.strip() + "\n")
+        return ("I don't have a phone command for that yet. "
+                "I saved it to unmatched_commands.txt.")
     return None

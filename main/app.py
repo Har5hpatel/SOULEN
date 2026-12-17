@@ -1,49 +1,58 @@
-"""SOULEN main loop: offline rules first, then the cloud/local brain. Voice optional."""
+"""SOULEN main loop: offline rules first, then the AI brain, which can call tools."""
+from pathlib import Path
+
 from brain.router import route
 from commands import dispatch
 from main.tools import TOOLS, run_tool
 
 EXIT_COMMANDS = {"exit", "quit", "bye"}
-MAX_STEPS = 5       # safety limit so the loop can never run forever
 MAX_HISTORY = 6     # remember the last few messages for context
 HISTORY: list[dict] = []
+LEARN_LOG = Path(__file__).resolve().parent.parent / "unmatched_commands.txt"
+
+
+def _remember(user_text: str, reply: str) -> None:
+    HISTORY.append({"role": "user", "content": user_text})
+    HISTORY.append({"role": "assistant", "content": reply})
+    del HISTORY[:-MAX_HISTORY]
 
 
 def handle_input(text: str) -> str:
-    """Offline rules first. If none match, ask the brain."""
+    """Offline rules first (instant, free). Otherwise the brain makes a plan."""
     text = text.strip()
     if not text:
         return ""
 
-    offline_reply = dispatch(text)
-    if offline_reply is not None:
-        return offline_reply
+    reply = dispatch(text, intercept=False)
+    if reply is not None:
+        _remember(text, reply)
+        return reply
 
-    user_msg = {"role": "user", "content": text}
-    messages = HISTORY[-MAX_HISTORY:] + [user_msg]
     print("  [brain] thinking...")
+    plan = route(HISTORY + [{"role": "user", "content": text}])
 
-    for _ in range(MAX_STEPS):
-        response = route(messages)
+    if "tool_calls" in plan:
+        results = []
+        for call in plan["tool_calls"]:
+            shown = ", ".join(f"{k}={v}" for k, v in call["args"].items())
+            print(f"  [tool] {call['name']}({shown})")
+            results.append(run_tool(call["name"], call["args"]))
+        reply = "\n".join(results)
+        # Sentences the rules missed but the AI handled. Useful for adding rules later.
+        with open(LEARN_LOG, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    else:
+        reply = plan["text"]
 
-        if "text" in response:
-            HISTORY.append(user_msg)
-            HISTORY.append({"role": "assistant", "content": response["text"]})
-            return response["text"]
-
-        call = response["tool_call"]
-        print(f"  [tool] calling {call['name']}")
-        result = run_tool(call["name"], call.get("args"))
-        messages.append({"role": "assistant", "content": f"called {call['name']}"})
-        messages.append({"role": "tool", "content": result})
-
-    return "Sorry, I got stuck in a loop."
+    _remember(text, reply)
+    return reply
 
 
 def main() -> None:
     speak_on = False
     print(f"SOULEN online. {len(TOOLS)} tools loaded. Type 'exit' to quit.")
-    print("Voice: '/v' = talk to me | '/speak on' or '/speak off' = spoken replies")
+    print("Voice: '/v' = talk to me | '/speak on' or '/speak off' = spoken replies | "
+          "'/tools' = list tools")
 
     while True:
         try:
@@ -57,6 +66,11 @@ def main() -> None:
         if command in EXIT_COMMANDS:
             print("SOULEN offline. Goodbye.")
             break
+
+        if command == "/tools":
+            for name, t in TOOLS.items():
+                print(f"  {name}({t['args']}) - {t['description']}")
+            continue
 
         if command in ("/speak on", "/speak off"):
             speak_on = command.endswith("on")

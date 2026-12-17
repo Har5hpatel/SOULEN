@@ -1,4 +1,5 @@
-"""SOULEN brain router (Step 3): internet check, then Groq -> Gemini -> OpenAI -> local."""
+"""SOULEN brain router: internet check, then Groq -> Gemini -> OpenAI -> local.
+Every brain returns a plan: {"text": "..."} or {"tool_calls": [{"name":..., "args":{...}}]}"""
 import json
 import os
 import socket
@@ -7,14 +8,9 @@ import urllib.request
 from pathlib import Path
 
 from brain.local_llm import local_brain
+from brain.planner import build_system_prompt, parse_plan
 
 ROOT = Path(__file__).resolve().parent.parent
-
-SYSTEM_PROMPT = (
-    "You are SOULEN, a concise personal assistant on the user's PC. "
-    "Answer in 1-3 short sentences unless asked for more. "
-    "If you are not sure about a fact, say so instead of guessing."
-)
 
 
 def _load_env() -> None:
@@ -48,7 +44,7 @@ def _post(url: str, payload: dict, headers: dict) -> dict:
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "SOULEN/0.1",  # some APIs block the default Python agent
+            "User-Agent": "SOULEN/0.1",
             **headers,
         },
     )
@@ -57,29 +53,36 @@ def _post(url: str, payload: dict, headers: dict) -> dict:
 
 
 def _chat_messages(messages: list[dict]) -> list[dict]:
-    chat = []
-    for m in messages:
-        if m["role"] in ("user", "assistant"):
-            chat.append({"role": m["role"], "content": m["content"]})
-        elif m["role"] == "tool":
-            chat.append({"role": "user", "content": f"Tool result: {m['content']}"})
+    chat = [{"role": m["role"], "content": m["content"]}
+            for m in messages if m["role"] in ("user", "assistant")]
     while chat and chat[0]["role"] != "user":
         chat.pop(0)
     return chat
 
 
 def _openai_style(url: str, key: str, model: str, messages: list[dict]) -> str:
-    """Works for both Groq and OpenAI (same request format)."""
+    """Works for both Groq and OpenAI (same request format). Returns raw text."""
     payload = {
         "model": model,
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + _chat_messages(messages),
+        "messages": [{"role": "system", "content": build_system_prompt()}]
+                    + _chat_messages(messages),
         "max_tokens": 800,
-        "temperature": 0.5,
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
     }
     if "gpt-oss" in model:
         payload["reasoning_effort"] = "low"  # think less, answer faster
-    data = _post(url, payload, {"Authorization": f"Bearer {key}"})
+    headers = {"Authorization": f"Bearer {key}"}
+    try:
+        data = _post(url, payload, headers)
+    except urllib.error.HTTPError as e:
+        if e.code == 400:  # this model may not support JSON mode; retry without it
+            payload.pop("response_format", None)
+            data = _post(url, payload, headers)
+        else:
+            raise
     return data["choices"][0]["message"]["content"].strip()
+
 
 def _gemini(key: str, model: str, messages: list[dict]) -> str:
     contents = [
@@ -90,9 +93,13 @@ def _gemini(key: str, model: str, messages: list[dict]) -> str:
         for m in _chat_messages(messages)
     ]
     payload = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "systemInstruction": {"parts": [{"text": build_system_prompt()}]},
         "contents": contents,
-        "generationConfig": {"maxOutputTokens": 800, "temperature": 0.5},
+        "generationConfig": {
+            "maxOutputTokens": 1500,
+            "temperature": 0.3,
+            "responseMimeType": "application/json",
+        },
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     data = _post(url, payload, {"x-goog-api-key": key})
@@ -105,7 +112,7 @@ def _providers() -> list:
 
     groq_key = os.environ.get("GROQ_API_KEY")
     if groq_key:
-        groq_model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+        groq_model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
         providers.append((
             "groq",
             lambda m, k=groq_key, mdl=groq_model: _openai_style(
@@ -142,10 +149,10 @@ def route(messages: list[dict]) -> dict:
 
     for name, ask in _providers():
         try:
-            text = ask(messages)
-            if text:
+            raw = ask(messages)
+            if raw:
                 print(f"  [brain] {name}")
-                return {"text": text}
+                return parse_plan(raw)
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 print(f"  [brain] {name} rate limited, trying next...")

@@ -235,8 +235,11 @@ def _tap(node) -> None:
 
 
 # ------------------------------------------------------------------ contacts
-def _find_contact(name: str):
-    """Look a name up in the phone's contacts. Returns (display name, number)."""
+CONTACTS_CACHE = ROOT / "contacts_cache.json"
+
+
+def _read_contacts() -> list:
+    """Return [(display name, number)] from the phone's contacts."""
     out = _run(["shell", "content", "query", "--uri",
                 "content://com.android.contacts/data/phones",
                 "--projection", "display_name:data1"])
@@ -245,27 +248,90 @@ def _find_contact(name: str):
         m = re.search(r"display_name=(.*?), data1=(.*)$", line)
         if m:
             contacts.append((m.group(1).strip(), m.group(2).strip()))
+    return contacts
+
+
+def contact_names(limit: int = 500) -> list:
+    """Contact names for the speech model. Uses a saved copy if no phone is plugged in."""
+    names = []
+    try:
+        names = sorted({c[0] for c in _read_contacts()})
+        if names:
+            CONTACTS_CACHE.write_text(json.dumps(names), encoding="utf-8")
+    except Exception:
+        pass
+    if not names:
+        try:
+            names = json.loads(CONTACTS_CACHE.read_text(encoding="utf-8"))
+        except Exception:
+            names = []
+    return names[:limit]
+
+
+def _skeleton(s: str) -> str:
+    """Rough 'sound' of a name: no vowels, no repeats. neelu / nilu / an ilu -> nl."""
+    s = re.sub(r"[^a-z]", "", s.lower())
+    s = re.sub(r"[aeiouyh]", "", s)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _score(query: str, name: str) -> float:
+    """How well a spoken name matches a contact (1.0 = exact full name)."""
+    q, n = query.lower().strip(), name.lower().strip()
+    if q == n:
+        return 1.0
+    qs = _skeleton(q)
+    best = difflib.SequenceMatcher(None, q, n).ratio()
+    for part in n.split():
+        best = max(best, min(difflib.SequenceMatcher(None, q, part).ratio(), 0.95))
+        if len(qs) >= 2 and qs == _skeleton(part):
+            best = max(best, 0.9)
+    if len(qs) >= 2 and qs == _skeleton(n):
+        best = max(best, 0.9)
+    if len(q) >= 3 and q in n:
+        best = max(best, 0.85)
+    return min(best, 0.99)
+
+
+def _choose(options: list):
+    print("  [confirm] Which one did you mean?")
+    for i, (name, number) in enumerate(options, 1):
+        print(f"    {i}) {name} ({number})")
+    try:
+        answer = input("  Number, or Enter to cancel: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.isdigit() and 1 <= int(answer) <= len(options):
+        return options[int(answer) - 1]
+    raise PhoneError("cancelled.")
+
+
+def _find_contact(name: str):
+    """Find a contact, tolerating speech-to-text mistakes. Asks if it's ambiguous."""
+    contacts = _read_contacts()
     if not contacts:
         raise PhoneError("I couldn't read your contacts. Say the number instead, "
                          "for example: call 98765 43210.")
-    key = name.lower().strip()
-    by_name = {}
+    unique = {}
     for c in contacts:
-        by_name.setdefault(c[0].lower(), c)
-    if key in by_name:
-        return by_name[key]
-    partial = [c for c in contacts if key in c[0].lower()]
-    if partial:
-        return partial[0]
-    close = difflib.get_close_matches(key, list(by_name), n=1, cutoff=0.7)
-    if close:
-        return by_name[close[0]]
-    raise PhoneError(f"I couldn't find '{name}' in your contacts.")
+        unique.setdefault(c[0].lower(), c)
+    scored = sorted(((_score(name, c[0]), c) for c in unique.values()),
+                    key=lambda x: -x[0])
+    if scored[0][0] >= 1.0:
+        return scored[0][1]
+    good = [c for s, c in scored if s >= 0.8][:4]
+    if not good:
+        raise PhoneError(f"I couldn't find '{name}' in your contacts.")
+    if len(good) == 1:
+        return good[0]
+    return _choose(good)
 
 
 def _resolve(target: str):
-    """Turn 'mom' or '98765 43210' into (label, number)."""
+    """Turn 'mom', 'n e e l u' or '98765 43210' into (label, number)."""
     target = target.strip().rstrip(".!?")
+    if re.fullmatch(r"(?:[A-Za-z][\s.\-]+)+[A-Za-z]\.?", target):  # spelled-out letters
+        target = re.sub(r"[^A-Za-z]", "", target)
     if re.fullmatch(r"[\d\s+\-()]{5,}", target):
         number = re.sub(r"[^\d+]", "", target)
         return number, number
@@ -407,10 +473,12 @@ def phone_speaker(text: str):
 
 # ---------------------------------------------------------- everyday actions
 def _on_off(text: str):
-    if re.search(r"\b(on|enable|start)\b", text):
-        return True
+    # Drop "on my phone" first, or its "on" is mistaken for the word ON.
+    text = re.sub(r"\b(?:on|in|from) (?:my |the )?(?:phone|mobile)\b", " ", text)
     if re.search(r"\b(off|disable|stop)\b", text):
         return False
+    if re.search(r"\b(on|enable|start)\b", text):
+        return True
     return None
 
 

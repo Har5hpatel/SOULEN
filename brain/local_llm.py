@@ -1,47 +1,45 @@
-"""Local offline brain via Ollama (Step 2.5). No internet, no API keys."""
+"""Local offline brain via Ollama. No internet, no API keys."""
 import json
+import os
 import urllib.error
 import urllib.request
 
+from brain.planner import build_system_prompt, parse_plan
+
 OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL = "qwen3.5:2b"
-
-SYSTEM_PROMPT = (
-    "You are SOULEN, a concise personal assistant running offline on the "
-    "user's PC. Answer in 1-3 short sentences. If you are not sure about a "
-    "fact, say so instead of guessing. You cannot browse the internet."
-)
 
 
-def local_brain(messages: list[dict]) -> dict:
-    """Same shape as the cloud brains will use: returns {"text": "..."}."""
-    chat = [{"role": "system", "content": SYSTEM_PROMPT}]
+def _chat_messages(messages: list[dict]) -> list[dict]:
+    chat = [{"role": "system", "content": build_system_prompt()}]
     for m in messages:
         if m["role"] in ("user", "assistant"):
             chat.append({"role": m["role"], "content": m["content"]})
-        elif m["role"] == "tool":
-            chat.append({"role": "user", "content": f"Tool result: {m['content']}"})
+    return chat
 
+
+def local_brain(messages: list[dict]) -> dict:
+    """Returns a plan: {"text": ...} or {"tool_calls": [...]}."""
+    model = os.environ.get("LOCAL_MODEL", "qwen3.5:2b")
     payload = {
-        "model": MODEL,
-        "messages": chat,
+        "model": model,
+        "messages": _chat_messages(messages),
         "stream": False,
-        "think": False,
+        "think": False,      # skip the slow reasoning phase
+        "format": "json",    # force valid JSON
         "keep_alive": "2m",  # unload from RAM after 2 idle minutes
-        "options": {"num_predict": 200, "temperature": 0.4},
+        "options": {"num_predict": 300, "temperature": 0.2},
     }
     request = urllib.request.Request(
         OLLAMA_URL,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
-
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             data = json.load(response)
-        return {"text": data["message"]["content"].strip()}
+        return parse_plan(data["message"]["content"])
     except urllib.error.HTTPError:
-        return {"text": f"Model not found. Run: ollama pull {MODEL}"}
+        return {"text": f"Model not found. Run: ollama pull {model}"}
     except urllib.error.URLError:
         return {"text": "My local brain isn't running. Start Ollama and try again."}
     except Exception as e:
