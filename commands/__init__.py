@@ -77,6 +77,8 @@ def dispatch(text: str, intercept: bool = True):
     intercept=True answers unknown phone commands with a message.
     The app passes False so unknown phrasing goes to the AI brain instead.
     """
+    from commands.phone_adb import set_raw
+    text = re.sub(r"^(\w+),\s*", r"\1 ", text.strip())
     set_raw(text)  # lets call/SMS rules see names and messages in original case
     cleaned = fix_typos(text.lower().strip())
     for rule in RULES:
