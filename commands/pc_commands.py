@@ -24,6 +24,7 @@ APPS = {
     "spotify": "spotify:",
     "task manager": "taskmgr",
     "settings": "ms-settings:",
+    "Brave": "brave",
 }
 
 UNIT_SECONDS = {"second": 1, "sec": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600}
@@ -117,6 +118,46 @@ def open_app(text: str):
             return f"Opening {key}."
     return f"I don't know an app called '{name}'. Add it to APPS in pc_commands.py."
 
+def browser_search(text: str):
+    """'search for X' / 'google X' / 'look up X' -> opens the results in your browser."""
+    import os
+    import webbrowser
+    from pathlib import Path
+    from urllib.parse import quote_plus
+
+    from commands.phone_adb import _raw  # the sentence exactly as you said it
+
+    raw = _raw(text)
+    m = re.match(
+        r"^\s*(?:please\s+)?(?:search|google|look\s*up)(?:\s+for|\s+up)?\s+(.+?)"
+        r"(?:\s+(?:on|in|using)\s+(?:the\s+)?(?:web|internet|google|brave|chrome))?\s*[.!?]*$",
+        raw, re.I)
+    if not m:
+        return None
+    if re.search(r"\b(?:on|in|from)\s+(?:my\s+)?(?:phone|mobile)\b", raw, re.I):
+        return None  # phone searches are handled by the phone rules
+    query = m.group(1).strip()
+    if not query:
+        return None
+
+    url = os.environ.get("SEARCH_URL", "https://www.google.com/search?q=") + quote_plus(query)
+    choice = os.environ.get("BROWSER", "default").strip().lower()
+    home = Path.home()
+    paths = {
+        "brave": [r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                  r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+                  str(home / "AppData" / "Local" / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe")],
+        "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                   r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                   str(home / "AppData" / "Local" / "Google" / "Chrome" / "Application" / "chrome.exe")],
+    }
+    for p in paths.get(choice, []):
+        if Path(p).exists():
+            subprocess.Popen([p, url])
+            return f"Searching for '{query}' in {choice.title()}."
+    webbrowser.open(url)
+    note = "" if choice == "default" else f" ({choice} not found, used your default browser)"
+    return f"Searching for '{query}'{note}."
 
 # Order matters: first rule that returns a reply wins.
-RULES = [set_timer, set_alarm, open_app, system_stats, current_time, current_date]
+RULES = [browser_search, set_timer, set_alarm, open_app, system_stats, current_time, current_date]
