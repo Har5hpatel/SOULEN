@@ -95,6 +95,11 @@ def open_pc_app(name):
     return _do(f"open {name}")
 
 
+@tool("Search the web on the PC in a browser", "query: what to search for, browser: optional like chrome, brave, edge")
+def search_pc(query, browser=""):
+    return _do(f"search {query}" + (f" on {browser}" if browser else ""))
+
+
 # --------------------------------------------------------------- weather tool
 WEATHER_CODES = {
     0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "overcast",

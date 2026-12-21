@@ -2,6 +2,7 @@
 import re
 import subprocess
 import threading
+import urllib.parse
 from datetime import datetime, timedelta
 
 import psutil
@@ -20,6 +21,7 @@ APPS = {
     "explorer": "explorer",
     "chrome": "chrome",
     "browser": "chrome",
+    "brave": "brave",
     "vs code": "code",
     "spotify": "spotify:",
     "task manager": "taskmgr",
@@ -112,11 +114,63 @@ def open_app(text: str):
     if not m:
         return None
     name = re.sub(r"^(the|my)\s+", "", m.group(1).strip())
+
+    # Handle compound commands: "open brave and search Dark Souls"
+    search_match = re.search(
+        r"\b(?:and\s+search|to\s+search|and\s+google)\b\s+(.+?)\s*$", name, re.I
+    )
+    search_query = None
+    if search_match:
+        # strip a leading "for" so "search for dark souls" -> "dark souls"
+        search_query = re.sub(r"^for\s+", "", search_match.group(1), flags=re.I)
+        search_query = re.sub(r"\b(on|in|my|the)\b\s*$", "", search_query).strip()
+        name = name[: search_match.start()].strip()
+
     for key, target in APPS.items():
         if key in name:
             subprocess.Popen(f'start "" "{target}"', shell=True)
+            if search_query:
+                url = f"https://www.google.com/search?q={urllib.parse.quote(search_query)}"
+                # Open the search in the same app if it looks like a browser
+                if key in ("chrome", "browser", "brave", "edge", "firefox", "opera"):
+                    subprocess.Popen(f'start {target} "{url}"', shell=True)
+                else:
+                    subprocess.Popen(f'start "" "{url}"', shell=True)
+                return f"Opening {key} and searching for '{search_query}'."
             return f"Opening {key}."
     return f"I don't know an app called '{name}'. Add it to APPS in pc_commands.py."
+
+
+def search_web(text: str):
+    """Search the web in a browser. Matches 'search X' or 'search X on brave/chrome'."""
+    m = re.search(
+        r"\bsearch\b(?:\s+for)?\s+(.+?)(?:\s+(?:on|in)\s+(.+?))?\s*$", text
+    )
+    if not m or not m.group(1).strip():
+        return None
+    query = re.sub(r"\b(on|in|my|the)\b\s*$", "", m.group(1)).strip()
+    browser = (m.group(2) or "").strip()
+    if not query:
+        return None
+
+    target = None
+    browser_name = "default browser"
+    if browser:
+        for key, app in APPS.items():
+            if key in browser:
+                target = app
+                browser_name = key
+                break
+
+    url = f"https://www.google.com/search?q={urllib.parse.quote(query)}"
+    if target and target in ("chrome", "brave", "edge", "firefox", "opera"):
+        subprocess.Popen(f'start {target} "{url}"', shell=True)
+    elif target:
+        subprocess.Popen(f'start "" "{target}"', shell=True)
+        subprocess.Popen(f'start "" "{url}"', shell=True)
+    else:
+        subprocess.Popen(f'start "" "{url}"', shell=True)
+    return f"Searching for '{query}' on {browser_name}."
 
 def browser_search(text: str):
     """'search for X' / 'google X' / 'look up X' -> opens the results in your browser."""
@@ -130,18 +184,19 @@ def browser_search(text: str):
     raw = _raw(text)
     m = re.match(
         r"^\s*(?:please\s+)?(?:search|google|look\s*up)(?:\s+for|\s+up)?\s+(.+?)"
-        r"(?:\s+(?:on|in|using)\s+(?:the\s+)?(?:web|internet|google|brave|chrome))?\s*[.!?]*$",
+        r"(?:\s+(?:on|in|using)\s+(?:the\s+)?(brave|chrome|edge|firefox|opera))?\s*[.!?]*$",
         raw, re.I)
     if not m:
         return None
     if re.search(r"\b(?:on|in|from)\s+(?:my\s+)?(?:phone|mobile)\b", raw, re.I):
         return None  # phone searches are handled by the phone rules
     query = m.group(1).strip()
+    browser = (m.group(2) or "").strip()
     if not query:
         return None
 
     url = os.environ.get("SEARCH_URL", "https://www.google.com/search?q=") + quote_plus(query)
-    choice = os.environ.get("BROWSER", "default").strip().lower()
+    choice = browser or os.environ.get("BROWSER", "default").strip().lower()
     home = Path.home()
     paths = {
         "brave": [r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
@@ -160,4 +215,4 @@ def browser_search(text: str):
     return f"Searching for '{query}'{note}."
 
 # Order matters: first rule that returns a reply wins.
-RULES = [browser_search, set_timer, set_alarm, open_app, system_stats, current_time, current_date]
+RULES = [browser_search, set_timer, set_alarm, open_app, search_web, system_stats, current_time, current_date]
