@@ -95,6 +95,71 @@ def open_pc_app(name):
     return _do(f"open {name}")
 
 
+@tool("Open a folder on the PC", "path: like C:\\Users\\me\\Documents")
+def open_pc_folder(path):
+    return _do(f"open folder {path}")
+
+
+@tool("Open a common place on the PC", "name: like this pc, c drive, desktop, documents, downloads, pictures, music, videos, recycle bin")
+def open_pc_place(name):
+    return _do(f"open {name}")
+
+
+@tool("Open a file in its default app", "path: like C:\\notes.txt")
+def open_pc_file(path):
+    return _do(f"open file {path}")
+
+
+@tool("Create a file on the PC", "path: like C:\\notes.txt, content: optional text to put inside")
+def create_pc_file(path, content=""):
+    return _do(f"create file {path}" + (f" with content {content}" if content else ""))
+
+
+@tool("Create a folder on the PC", "path: like C:\\Projects")
+def create_pc_folder(path):
+    return _do(f"create folder {path}")
+
+
+@tool("Rename a file or folder on the PC", "old: current path, new: new path")
+def rename_pc_file(old, new):
+    return _do(f"rename {old} to {new}")
+
+
+@tool("Copy a file or folder on the PC", "src: source path, dst: destination path")
+def copy_pc_file(src, dst):
+    return _do(f"copy {src} to {dst}")
+
+
+@tool("Move (cut/paste) a file or folder on the PC", "src: source path, dst: destination path")
+def move_pc_file(src, dst):
+    return _do(f"move {src} to {dst}")
+
+
+@tool("Open a file with a specific app", "path: file path, app: app name like notepad, chrome")
+def open_file_with_app(path, app):
+    return _do(f"open {path} with {app}")
+
+
+@tool("Read the contents of a file", "path: like C:\\notes.txt")
+def read_pc_file(path):
+    return _do(f"read {path}")
+
+
+@tool("Write or modify a file", "path: like C:\\notes.txt, content: text to write")
+def write_pc_file(path, content):
+    return _do(f"write {content} to {path}")
+
+
+@tool("Delete a file or folder", "path: like C:\\notes.txt")
+def delete_pc_file(path):
+    return _do(f"delete {path}")
+
+
+@tool("List folder contents", "path: like C:\\Users\\me\\Documents")
+def list_pc_folder(path):
+    return _do(f"list folder {path}")
+
+
 @tool("Search the web on the PC in a browser", "query: what to search for, browser: optional like chrome, brave, edge")
 def search_pc(query, browser=""):
     return _do(f"search {query}" + (f" on {browser}" if browser else ""))

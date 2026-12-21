@@ -1,18 +1,32 @@
 """Command dispatcher: fixes small typos, then runs offline rules in order."""
 import re
+from pathlib import Path
 
+from commands.file_ops import FILE_RULES
 from commands.pc_commands import APPS, RULES as PC_RULES
 from commands.phone_adb import PHONE_RULES
 
+ROOT = Path(__file__).resolve().parent.parent
+UNMATCHED_LOG = ROOT / "unmatched_commands.txt"
+ACTION_START = re.compile(
+    r"\b(open|launch|search|set|call|text|play|pause|stop|volume|brightness|wifi|bluetooth|alarm|timer)\b"
+)
+
 # Phone rules go first. They only fire when the sentence mentions the phone.
-RULES = PHONE_RULES + PC_RULES
+RULES = PHONE_RULES + FILE_RULES + PC_RULES
 
 # Words the rules understand. Typos of these get corrected.
 VOCAB = sorted(
     {
         "time", "date", "what", "cpu", "ram", "memory", "battery", "disk",
         "stats", "system", "timer", "alarm", "open", "launch",
-        "second", "seconds", "minute", "minutes", "hour", "hours","phone",        "brightness", "bluetooth", "notifications", "camera", "recent", "recents", "screenshot", "volume"
+        "second", "seconds", "minute", "minutes", "hour", "hours", "phone",
+        "brightness", "bluetooth", "notifications", "camera", "recent", "recents",
+        "screenshot", "volume",
+        "folder", "file", "create", "rename", "copy", "move", "delete",
+        "read", "write", "list", "paste", "cut", "with", "to", "contents",
+        "this", "pc", "computer", "drive", "desktop", "documents", "downloads",
+        "pictures", "music", "videos", "recycle", "bin",
     }
     | {word for app in APPS for word in app.split()}
 )
@@ -77,7 +91,7 @@ def dispatch(text: str, intercept: bool = True):
     intercept=True answers unknown phone commands with a message.
     The app passes False so unknown phrasing goes to the AI brain instead.
     """
-    from commands.phone_adb import set_raw
+    from commands.phone_adb import PHONE_RULES,set_raw
     text = re.sub(r"^(\w+),\s*", r"\1 ", text.strip())
     set_raw(text)  # lets call/SMS rules see names and messages in original case
     cleaned = fix_typos(text.lower().strip())
