@@ -6,7 +6,7 @@ import urllib.request
 
 from brain.planner import build_system_prompt, parse_plan
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
 
 
 def _chat_messages(messages: list[dict]) -> list[dict]:
@@ -41,6 +41,13 @@ def local_brain(messages: list[dict]) -> dict:
     except urllib.error.HTTPError:
         return {"text": f"Model not found. Run: ollama pull {model}"}
     except urllib.error.URLError:
-        return {"text": "My local brain isn't running. Start Ollama and try again."}
+        return {
+            "text": (
+                "Can't reach Ollama at " + OLLAMA_URL + ". "
+                "Make sure Ollama is running (run: ollama serve) "
+                "and the model is pulled (run: ollama pull " + model + "). "
+                "You can set OLLAMA_URL in .env if it's on a different port."
+            )
+        }
     except Exception as e:
         return {"text": f"Local brain error: {e}"}

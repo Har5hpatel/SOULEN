@@ -8,6 +8,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from commands.file_ops import _edit_append_side_by_side, _edit_overwrite, _edit_append_newline, copy_file_content
+
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_LOG = ROOT / "action_log.txt"
 
@@ -145,9 +147,19 @@ def read_pc_file(path):
     return _do(f"read {path}")
 
 
-@tool("Write or modify a file", "path: like C:\\notes.txt, content: text to write")
+@tool("Write or append text to a file", "path: like C:\\notes.txt, content: text to write")
 def write_pc_file(path, content):
-    return _do(f"write {content} to {path}")
+    return _edit_append_side_by_side(path, content)
+
+
+@tool("Paste text into a file on a new line", "path: like C:\\notes.txt, content: text to paste")
+def paste_pc_file(path, content):
+    return _edit_append_newline(path, content)
+
+
+@tool("Copy content from one file to another", "src: source file path, dst: destination file path")
+def copy_file_content_tool(src, dst):
+    return copy_file_content(f"copy everything in {src} to {dst}")
 
 
 @tool("Delete a file or folder", "path: like C:\\notes.txt")

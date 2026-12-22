@@ -78,6 +78,7 @@ def _openai_style(url: str, key: str, model: str, messages: list[dict]) -> str:
     except urllib.error.HTTPError as e:
         if e.code == 400:  # this model may not support JSON mode; retry without it
             payload.pop("response_format", None)
+            payload.pop("tool_choice", None)
             data = _post(url, payload, headers)
         else:
             raise
