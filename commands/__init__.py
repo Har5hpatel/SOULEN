@@ -27,6 +27,7 @@ VOCAB = sorted(
         "read", "write", "list", "paste", "cut", "with", "to", "contents",
         "this", "pc", "computer", "drive", "desktop", "documents", "downloads",
         "pictures", "music", "videos", "recycle", "bin",
+        "notedown", "clipboard",
     }
     | {word for app in APPS for word in app.split()}
 )

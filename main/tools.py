@@ -8,7 +8,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from commands.file_ops import _edit_append_side_by_side, _edit_overwrite, _edit_append_newline, copy_file_content
+from commands.file_ops import _edit_append_side_by_side, _edit_overwrite, _edit_append_newline, copy_file_content, notedown
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_LOG = ROOT / "action_log.txt"
@@ -160,6 +160,11 @@ def paste_pc_file(path, content):
 @tool("Copy content from one file to another", "src: source file path, dst: destination file path")
 def copy_file_content_tool(src, dst):
     return copy_file_content(f"copy everything in {src} to {dst}")
+
+
+@tool("Save clipboard to a new note file on D drive and open in Notepad", "content: optional text, if empty uses clipboard")
+def notedown_pc(content=""):
+    return notedown(f"notedown {content}" if content else "notedown this")
 
 
 @tool("Delete a file or folder", "path: like C:\\notes.txt")

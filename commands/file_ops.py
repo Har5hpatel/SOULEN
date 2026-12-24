@@ -597,6 +597,54 @@ def list_folder(text: str):
         return f"Couldn't list: {e}"
 
 
+def notedown(text: str):
+    """Copy clipboard contents to a new timestamped .txt file, open in Notepad, save to D drive.
+    'notedown this url' | 'notedown this text' | 'save clipboard to file' | 'take a note'"""
+    if not re.search(r"\b(notedown|take\s+a\s+note|save\s+clipboard|clipboard\s+to\s+file)\b", text, re.I):
+        return None
+
+    # Read clipboard via PowerShell (Windows, no extra deps)
+    ps = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::GetText()"
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=15
+        )
+        clipboard_text = result.stdout.strip()
+    except Exception as e:
+        return f"Couldn't read clipboard: {e}"
+
+    if not clipboard_text:
+        return "Clipboard is empty. Copy some text or a URL first, then say 'notedown this'."
+
+    # Build save folder: D:\SOULEN\Notes, fall back to C:\SOULEN\Notes, then current dir
+    save_dir = Path("D:/SOULEN/Notes")
+    if not Path("D:/").exists():
+        save_dir = Path("C:/SOULEN/Notes")
+    try:
+        save_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        save_dir = Path.cwd() / "Notes"
+        save_dir.mkdir(parents=True, exist_ok=True)
+
+    from datetime import datetime
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    note_file = save_dir / f"note_{stamp}.txt"
+
+    try:
+        note_file.write_text(clipboard_text, encoding="utf-8")
+    except Exception as e:
+        return f"Couldn't save note: {e}"
+
+    # Open in Notepad
+    try:
+        subprocess.Popen(f'notepad "{note_file}"', shell=True)
+    except Exception as e:
+        return f"Saved to {note_file} but couldn't open Notepad: {e}"
+
+    return f"Saved clipboard to {note_file} and opened it in Notepad."
+
+
 # Order matters: first rule that returns a reply wins.
 FILE_RULES = [
     open_special,
@@ -613,4 +661,5 @@ FILE_RULES = [
     write_file,
     delete_file,
     list_folder,
+    notedown,
 ]
