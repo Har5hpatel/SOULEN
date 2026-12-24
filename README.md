@@ -34,7 +34,7 @@ The goal is to build something beyond a chatbot — a personal AI that can assis
 - [X] **Phase 2 — Offline Mode:** Local commands, alarms, timers, app launching, and basic system controls.
 - [X] **Phase 3 — Online Intelligence:** AI provider integration, internet search, and fallback routing.
 - [X] **Phase 4 — Voice:** Wake word, speech-to-text, and text-to-speech.
-- [ ] **Phase 5 — PC Control:** Application control, file operations, browser automation, and system monitoring.
+- [X] **Phase 5 — PC Control:** Application control, file operations, browser automation, and system monitoring.
 - [ ] **Phase 6 — Memory:** Personal preferences, conversation history, and document retrieval.
 - [ ] **Phase 7 — HUD Interface:** Animated holographic UI, floating overlay, and system dashboard.
 - [ ] **Phase 8 — Phone Integration:** Android control, notifications, and task automation.
