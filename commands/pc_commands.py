@@ -12,6 +12,16 @@ try:
 except ImportError:  # not on Windows
     winsound = None
 
+
+def _confirm(prompt: str) -> bool:
+    """Ask for a typed yes before anything destructive."""
+    try:
+        answer = input(f"  [confirm] {prompt} [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+
 # Only apps in this list can be opened. Add your own here.
 APPS = {
     "notepad": "notepad",
@@ -214,5 +224,268 @@ def browser_search(text: str):
     note = "" if choice == "default" else f" ({choice} not found, used your default browser)"
     return f"Searching for '{query}'{note}."
 
+def close_app(text: str):
+    """Close one or more running apps. 'close chrome', 'close chrome and explorer'"""
+    m = re.search(r"\b(?:close|kill|exit|quit)\s+(?:the\s+)?(?:app\s+)?(.+?)\s*$", text, re.I)
+    if not m:
+        return None
+    names_raw = m.group(1).strip().lower()
+    if not names_raw:
+        return None
+
+    # Split multiple apps: "chrome and explorer", "chrome, notepad", "chrome & brave", "chrome,notepad"
+    parts = re.split(r"\s*[,&]\s*|\s+and\s+", names_raw)
+
+    # Map friendly names to process names
+    proc_map = {
+        "notepad": "notepad.exe",
+        "calculator": "Calculator.exe",
+        "calc": "Calculator.exe",
+        "paint": "mspaint.exe",
+        "chrome": "chrome.exe",
+        "browser": "chrome.exe",
+        "brave": "brave.exe",
+        "edge": "msedge.exe",
+        "firefox": "firefox.exe",
+        "opera": "opera.exe",
+        "spotify": "Spotify.exe",
+        "task manager": "taskmgr.exe",
+        "vs code": "Code.exe",
+        "code": "Code.exe",
+        "file explorer": "explorer.exe",
+        "windows explorer": "explorer.exe",
+        "explorer": "explorer.exe",
+        "settings": "SystemSettings.exe",
+    }
+
+    targets = []
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        proc_name = proc_map.get(part, part if part.endswith(".exe") else part + ".exe")
+        targets.append(proc_name)
+
+    if not targets:
+        return None
+
+    target_list = ", ".join(targets)
+    if not _confirm(f"Close {target_list}?"):
+        return "Cancelled."
+
+    results = []
+    for target_proc in targets:
+        found = False
+        try:
+            for proc in psutil.process_iter(["pid", "name"]):
+                try:
+                    if proc.info["name"] and proc.info["name"].lower() == target_proc.lower():
+                        proc.terminate()
+                        found = True
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+        except Exception:
+            pass
+        if found:
+            results.append(f"Closed {target_proc}.")
+        else:
+            results.append(f"No running process found for {target_proc}.")
+
+    return "\n".join(results)
+
+
+def list_running_apps(text: str):
+    """List currently running user applications. 'what apps are running'"""
+    if not re.search(r"\b(?:running\s+apps|running\s+processes|what\s+apps|open\s+apps|list\s+processes)\b", text, re.I):
+        return None
+
+    # Common system processes to hide (keeps output readable)
+    hide = {
+        "system idle process", "system", "registry", "smss.exe", "csrss.exe",
+        "wininit.exe", "services.exe", "lsass.exe", "svchost.exe", "fontdrvhost.exe",
+        "dwm.exe", "ctfmon.exe", "conhost.exe", "explorer.exe", "searchindexer.exe",
+        "dllhost.exe", "taskhostw.exe", "spoolsv.exe", "wmiprvse.exe",
+    }
+
+    apps = []
+    try:
+        for proc in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info"]):
+            try:
+                name = proc.info["name"]
+                if not name:
+                    continue
+                if name.lower() in hide:
+                    continue
+                cpu = proc.info["cpu_percent"] or 0
+                mem = proc.info["memory_info"]
+                mem_mb = mem.rss / 1e6 if mem else 0
+                apps.append((name, cpu, mem_mb))
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+    except Exception as e:
+        return f"Couldn't list processes: {e}"
+
+    if not apps:
+        return "No user applications running."
+
+    apps.sort(key=lambda x: x[2], reverse=True)
+    lines = ["Running apps (top by memory):"]
+    for name, cpu, mem in apps[:15]:
+        lines.append(f"  {name} — CPU: {cpu:.1f}% RAM: {mem:.0f}MB")
+    return "\n".join(lines)
+
+
+def kill_process(text: str):
+    """Force-kill one or more processes. 'kill process chrome.exe', 'kill process chrome and notepad'"""
+    m = re.search(r"\bkill\s+process\s+(.+?)\s*$", text, re.I)
+    if not m:
+        return None
+    names_raw = m.group(1).strip()
+    if not names_raw:
+        return None
+
+    # Split multiple processes: "chrome.exe and notepad.exe", "chrome.exe, notepad.exe"
+    parts = re.split(r"\s*[,&]\s*|\s+and\s+", names_raw)
+
+    targets = []
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        if not part.endswith(".exe"):
+            part += ".exe"
+        targets.append(part)
+
+    if not targets:
+        return None
+
+    target_list = ", ".join(targets)
+    if not _confirm(f"Force kill {target_list}?"):
+        return "Cancelled."
+
+    results = []
+    for proc_name in targets:
+        found = False
+        try:
+            for proc in psutil.process_iter(["pid", "name"]):
+                try:
+                    if proc.info["name"] and proc.info["name"].lower() == proc_name.lower():
+                        proc.kill()
+                        found = True
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+        except Exception:
+            pass
+        if found:
+            results.append(f"Force killed {proc_name}.")
+        else:
+            results.append(f"No process found: {proc_name}")
+
+    return "\n".join(results)
+
+
+def system_uptime(text: str):
+    """How long the PC has been running. 'system uptime', 'how long since boot'"""
+    if not re.search(r"\b(uptime|since\s+boot|how\s+long\s+(?:has\s+)?(?:the\s+)?(?:pc|computer|system)\s+(?:been\s+)?(?:on|running|up))\b", text, re.I):
+        return None
+
+    try:
+        boot_time = psutil.boot_time()
+        now = datetime.now().timestamp()
+        diff = now - boot_time
+        hours = int(diff // 3600)
+        minutes = int((diff % 3600) // 60)
+        days = hours // 24
+        hours = hours % 24
+        parts = []
+        if days:
+            parts.append(f"{days} day{'s' if days != 1 else ''}")
+        if hours:
+            parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+        if minutes:
+            parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+        if not parts:
+            parts.append("less than a minute")
+        return f"PC has been up for {', '.join(parts)}."
+    except Exception as e:
+        return f"Couldn't get uptime: {e}"
+
+
+def top_processes(text: str):
+    """Top CPU or RAM consumers. 'top processes', 'top cpu', 'top ram'"""
+    if not re.search(r"\b(top\s+(?:cpu|ram|memory|processes)|processes\s+by\s+(?:cpu|ram|memory))\b", text, re.I):
+        return None
+
+    sort_by_cpu = bool(re.search(r"\bcpu\b", text, re.I))
+    try:
+        procs = []
+        for proc in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info"]):
+            try:
+                cpu = proc.info["cpu_percent"] or 0
+                mem = proc.info["memory_info"]
+                mem_mb = mem.rss / 1e6 if mem else 0
+                procs.append((proc.info["name"] or "unknown", cpu, mem_mb))
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+    except Exception as e:
+        return f"Couldn't get processes: {e}"
+
+    procs.sort(key=lambda x: x[1 if sort_by_cpu else 2], reverse=True)
+    label = "CPU" if sort_by_cpu else "RAM"
+    lines = [f"Top processes by {label}:"]
+    for name, cpu, mem in procs[:10]:
+        lines.append(f"  {name} — CPU: {cpu:.1f}% RAM: {mem:.0f}MB")
+    return "\n".join(lines)
+
+
+def network_info(text: str):
+    """Network info: IP addresses and connectivity. 'network info', 'my ip', 'internet status'"""
+    if not re.search(r"\b(?:network\s+info|my\s+ip|ip\s+address|internet\s+status|network\s+status)\b", text, re.I):
+        return None
+
+    lines = []
+    try:
+        import socket
+        hostname = socket.gethostname()
+        local_ip = socket.gethostbyname(hostname)
+        lines.append(f"Hostname: {hostname}")
+        lines.append(f"Local IP: {local_ip}")
+    except Exception as e:
+        lines.append(f"Couldn't get local IP: {e}")
+
+    # Check internet connectivity
+    try:
+        socket.create_connection(("1.1.1.1", 53), timeout=3).close()
+        lines.append("Internet: online")
+    except OSError:
+        lines.append("Internet: offline")
+
+    # Show network interfaces
+    try:
+        addrs = psutil.net_if_addrs()
+        for iface, iface_addrs in addrs.items():
+            for addr in iface_addrs:
+                if addr.family == socket.AF_INET:
+                    lines.append(f"{iface}: {addr.address}")
+    except Exception as e:
+        lines.append(f"Couldn't list interfaces: {e}")
+
+    return "\n".join(lines)
+
+
 # Order matters: first rule that returns a reply wins.
-RULES = [browser_search, set_timer, set_alarm, open_app, search_web, system_stats, current_time, current_date]
+RULES = [
+    set_timer,
+    set_alarm,
+    open_app,
+    search_web,
+    close_app,
+    kill_process,
+    list_running_apps,
+    top_processes,
+    system_uptime,
+    network_info,
+    system_stats,
+    current_time,
+    current_date,
+]

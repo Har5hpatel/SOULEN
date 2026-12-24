@@ -28,6 +28,8 @@ VOCAB = sorted(
         "this", "pc", "computer", "drive", "desktop", "documents", "downloads",
         "pictures", "music", "videos", "recycle", "bin",
         "notedown", "clipboard",
+        "close", "kill", "process", "uptime", "top", "running", "network", "ip",
+        "address", "internet",
     }
     | {word for app in APPS for word in app.split()}
 )

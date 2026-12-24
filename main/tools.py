@@ -167,6 +167,36 @@ def notedown_pc(content=""):
     return notedown(f"notedown {content}" if content else "notedown this")
 
 
+@tool("Close a running PC app", "name: like chrome, notepad, spotify, brave")
+def close_pc_app(name):
+    return _do(f"close {name}")
+
+
+@tool("List currently running PC apps")
+def list_pc_apps():
+    return _do("what apps are running")
+
+
+@tool("Force kill a process by name", "name: like chrome.exe, notepad.exe")
+def kill_pc_process(name):
+    return _do(f"kill process {name}")
+
+
+@tool("Show how long the PC has been running")
+def pc_uptime():
+    return _do("system uptime")
+
+
+@tool("Show top processes by CPU or RAM", "sort: cpu or ram (default cpu)")
+def top_pc_processes(sort="cpu"):
+    return _do(f"top {sort}")
+
+
+@tool("Show network info: IP addresses and internet status")
+def pc_network_info():
+    return _do("network info")
+
+
 @tool("Delete a file or folder", "path: like C:\\notes.txt")
 def delete_pc_file(path):
     return _do(f"delete {path}")
